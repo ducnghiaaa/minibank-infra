@@ -1,0 +1,98 @@
+# EKS cluster + one system node (infra spec §6). Billed per hour: `down` after use. Apply after `nat`, destroy before it.
+
+locals {
+  name = "minibank-dev"
+}
+
+# ephemeral reads persistent: network and the Aurora "badge" security group
+data "terraform_remote_state" "network" {
+  backend = "s3"
+  config = {
+    bucket = "minibank-tfstate-701254204984"
+    key    = "workload/dev/persistent/network/terraform.tfstate"
+    region = "ap-southeast-1"
+  }
+}
+
+data "terraform_remote_state" "data" {
+  backend = "s3"
+  config = {
+    bucket = "minibank-tfstate-701254204984"
+    key    = "workload/dev/persistent/data/terraform.tfstate"
+    region = "ap-southeast-1"
+  }
+}
+
+module "eks" {
+  source  = "terraform-aws-modules/eks/aws"
+  version = "21.30.2"
+
+  name               = local.name
+  kubernetes_version = "1.37"
+
+  vpc_id     = data.terraform_remote_state.network.outputs.vpc_id
+  subnet_ids = data.terraform_remote_state.network.outputs.private_subnet_ids
+
+  # public API endpoint, protected by IAM + access entries only (spec §6)
+  endpoint_public_access = true
+
+  # access entries only, no aws-auth ConfigMap; whoever runs apply is cluster admin
+  authentication_mode                      = "API"
+  enable_cluster_creator_admin_permissions = true
+
+  # no own KMS key (it would clash on every re-create); etcd is still encrypted by AWS
+  create_kms_key    = false
+  encryption_config = null
+
+  # control plane logs and the log group cost money; turn on with observability
+  enabled_log_types           = []
+  create_cloudwatch_log_group = false
+
+  # Pod Identity instead of IRSA
+  enable_irsa = false
+
+  addons = {
+    # these two must exist before the node joins
+    vpc-cni = {
+      before_compute = true
+      configuration_values = jsonencode({
+        env = {
+          ENABLE_PREFIX_DELEGATION = "true"
+          WARM_PREFIX_TARGET       = "1"
+        }
+      })
+    }
+    eks-pod-identity-agent = { before_compute = true }
+    coredns                = {}
+    kube-proxy             = {}
+  }
+
+  eks_managed_node_groups = {
+    system = {
+      ami_type       = "AL2023_ARM_64_STANDARD"
+      instance_types = ["t4g.medium"]
+      capacity_type  = "ON_DEMAND"
+
+      min_size     = 1
+      max_size     = 1
+      desired_size = 1
+
+      # same AZ as the NAT instance (1a): no cross-AZ traffic
+      subnet_ids = [data.terraform_remote_state.network.outputs.private_subnet_ids[0]]
+
+      # lets the node (and later pods on it) reach Aurora
+      vpc_security_group_ids = [data.terraform_remote_state.data.outputs.db_clients_security_group_id]
+
+      labels = { role = "system" }
+    }
+  }
+
+  # reaches the nodes' EC2 instances too, so orphans can be found by tag
+  tags = {
+    Project   = "minibank"
+    ManagedBy = "terraform"
+    Stack     = "ephemeral"
+    env       = "dev"
+    component = "eks"
+  }
+}
