@@ -27,6 +27,7 @@ jobs:
           - workload/dev/persistent/identity
           - workload/dev/persistent/data
           - workload/dev/ephemeral/nat
+          - workload/dev/ephemeral/eks
     defaults:
       run:
         working-directory: ${{ matrix.stack }}
