@@ -53,3 +53,19 @@ jobs:
 
       - run: terraform init -input=false
       - run: terraform plan -input=false -no-color
+
+  # needs a running cluster to plan, so only validate here (infra spec §10)
+  validate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: workload/dev/ephemeral/argocd-bootstrap
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.11.4
+
+      - run: terraform init -backend=false -input=false
+      - run: terraform validate -no-color
