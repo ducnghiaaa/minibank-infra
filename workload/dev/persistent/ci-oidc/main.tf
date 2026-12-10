@@ -129,9 +129,104 @@ resource "aws_iam_role_policy" "app_ci_ecr" {
   policy = data.aws_iam_policy_document.app_ci_ecr.json
 }
 
+# lifecycle: `up` / `down` build and delete the ephemeral stacks, from main only, no approval
+data "aws_iam_policy_document" "lifecycle_trust" {
+  statement {
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+    principals {
+      type        = "Federated"
+      identifiers = [aws_iam_openid_connect_provider.github.arn]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:sub"
+      values   = ["repo:${local.repo}:ref:refs/heads/main"]
+    }
+  }
+}
+
+resource "aws_iam_role" "lifecycle" {
+  name                 = "lifecycle"
+  assume_role_policy   = data.aws_iam_policy_document.lifecycle_trust.json
+  max_session_duration = 3600
+}
+
+resource "aws_iam_role_policy_attachment" "lifecycle" {
+  role       = aws_iam_role.lifecycle.name
+  policy_arn = "arn:aws:iam::aws:policy/AdministratorAccess"
+}
+
+# a guard against mistakes in `down`, not against an attacker: nothing persistent gets deleted
+data "aws_iam_policy_document" "lifecycle_deny" {
+  statement {
+    sid    = "KeepData"
+    effect = "Deny"
+    actions = [
+      "cognito-idp:DeleteUserPool",
+      "cognito-idp:DeleteUserPoolDomain",
+      "ec2:DeleteSubnet",
+      "ec2:DeleteVpc",
+      "ecr:DeleteRepository",
+      "kms:DisableKey",
+      "kms:ScheduleKeyDeletion",
+      "rds:Delete*",
+      "rds:ModifyDBCluster",
+      "route53:DeleteHostedZone",
+      "secretsmanager:DeleteSecret",
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid    = "KeepStateBucket"
+    effect = "Deny"
+    # not s3:DeleteObject: releasing the state lock needs it
+    actions = [
+      "s3:DeleteBucket",
+      "s3:DeleteBucketPolicy",
+      "s3:DeleteObjectVersion",
+      "s3:PutBucketVersioning",
+    ]
+    resources = [
+      "arn:aws:s3:::${local.state_bucket}",
+      "arn:aws:s3:::${local.state_bucket}/*",
+    ]
+  }
+
+  statement {
+    sid    = "KeepCiRoles"
+    effect = "Deny"
+    actions = [
+      "iam:AttachRolePolicy",
+      "iam:DeleteRole",
+      "iam:DeleteRolePolicy",
+      "iam:DetachRolePolicy",
+      "iam:PutRolePolicy",
+      "iam:UpdateAssumeRolePolicy",
+      "iam:DeleteOpenIDConnectProvider",
+      "iam:UpdateOpenIDConnectProviderThumbprint",
+    ]
+    resources = concat(
+      [for name in ["lifecycle", "tf-plan", "tf-apply", "app-ci"] : "arn:aws:iam::701254204984:role/${name}"],
+      [aws_iam_openid_connect_provider.github.arn],
+    )
+  }
+}
+
+resource "aws_iam_role_policy" "lifecycle_deny" {
+  name   = "keep-persistent"
+  role   = aws_iam_role.lifecycle.name
+  policy = data.aws_iam_policy_document.lifecycle_deny.json
+}
+
 output "role_arns" {
   value = merge(
     { for name, role in aws_iam_role.ci : name => role.arn },
-    { app-ci = aws_iam_role.app_ci.arn },
+    { app-ci = aws_iam_role.app_ci.arn, lifecycle = aws_iam_role.lifecycle.arn },
   )
 }

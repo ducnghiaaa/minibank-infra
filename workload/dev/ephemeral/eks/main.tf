@@ -23,6 +23,22 @@ data "terraform_remote_state" "data" {
   }
 }
 
+# the SSO role people log in with; its name ends in a random suffix
+data "aws_iam_roles" "sso_admin" {
+  name_regex  = "AWSReservedSSO_AdministratorAccess_.*"
+  path_prefix = "/aws-reserved/sso.amazonaws.com/"
+}
+
+data "aws_caller_identity" "current" {}
+
+locals {
+  # named explicitly: the cluster may be created by CI, and people still need kubectl
+  cluster_admins = {
+    sso       = one(data.aws_iam_roles.sso_admin.arns)
+    lifecycle = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/lifecycle"
+  }
+}
+
 module "eks" {
   source  = "terraform-aws-modules/eks/aws"
   version = "21.30.2"
@@ -36,9 +52,21 @@ module "eks" {
   # public API endpoint, protected by IAM + access entries only (spec §6)
   endpoint_public_access = true
 
-  # access entries only, no aws-auth ConfigMap; whoever runs apply is cluster admin
+  # access entries only, no aws-auth ConfigMap
   authentication_mode                      = "API"
-  enable_cluster_creator_admin_permissions = true
+  enable_cluster_creator_admin_permissions = false
+
+  access_entries = {
+    for name, arn in local.cluster_admins : name => {
+      principal_arn = arn
+      policy_associations = {
+        admin = {
+          policy_arn   = "arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy"
+          access_scope = { type = "cluster" }
+        }
+      }
+    }
+  }
 
   # no own KMS key (it would clash on every re-create); etcd is still encrypted by AWS
   create_kms_key    = false
@@ -99,8 +127,6 @@ module "eks" {
 
 # gives pods of ServiceAccount minibank/account the persistent role from the `iam` stack
 # (role referenced by name, so this plan does not depend on that stack's state)
-data "aws_caller_identity" "current" {}
-
 resource "aws_eks_pod_identity_association" "account" {
   cluster_name    = module.eks.cluster_name
   namespace       = "minibank"
