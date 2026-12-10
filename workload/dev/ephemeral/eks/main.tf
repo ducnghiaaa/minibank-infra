@@ -96,3 +96,14 @@ module "eks" {
     component = "eks"
   }
 }
+
+# gives pods of ServiceAccount minibank/account the persistent role from the `iam` stack
+# (role referenced by name, so this plan does not depend on that stack's state)
+data "aws_caller_identity" "current" {}
+
+resource "aws_eks_pod_identity_association" "account" {
+  cluster_name    = module.eks.cluster_name
+  namespace       = "minibank"
+  service_account = "account"
+  role_arn        = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${local.name}-account"
+}

@@ -26,6 +26,7 @@ jobs:
           - workload/dev/persistent/messaging
           - workload/dev/persistent/identity
           - workload/dev/persistent/data
+          - workload/dev/persistent/iam
           - workload/dev/ephemeral/nat
           - workload/dev/ephemeral/eks
     defaults:
