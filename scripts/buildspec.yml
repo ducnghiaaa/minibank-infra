@@ -1,0 +1,17 @@
+# CodeBuild side of the nightly auto-down (stack persistent/auto-down).
+version: 0.2
+
+env:
+  variables:
+    TF_VERSION: "1.11.4"
+    TF_SHA256: "1ce994251c00281d6845f0f268637ba50c0005657eb3cf096b92f753b42ef4dc"
+
+phases:
+  install:
+    commands:
+      - curl -sSfLo /tmp/tf.zip "https://releases.hashicorp.com/terraform/${TF_VERSION}/terraform_${TF_VERSION}_linux_amd64.zip"
+      - echo "${TF_SHA256}  /tmp/tf.zip" | sha256sum -c -
+      - unzip -oq /tmp/tf.zip terraform -d /usr/local/bin
+  build:
+    commands:
+      - scripts/auto-down.sh

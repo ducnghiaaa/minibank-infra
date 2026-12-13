@@ -2,6 +2,8 @@ name: down
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "0 18 * * *" # 01:00 in Vietnam
 
 permissions:
   contents: read
@@ -27,4 +29,5 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::701254204984:role/lifecycle
           aws-region: ap-southeast-1
-      - run: scripts/down.sh
+      # by hand: always destroy; on schedule: only if something is billing
+      - run: scripts/${{ github.event_name == 'schedule' && 'auto-down' || 'down' }}.sh
