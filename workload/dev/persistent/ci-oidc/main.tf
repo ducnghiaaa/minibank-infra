@@ -148,6 +148,20 @@ data "aws_iam_policy_document" "lifecycle_trust" {
       values   = ["repo:${local.repo}:ref:refs/heads/main"]
     }
   }
+
+  # the nightly CodeBuild project (stack auto-down) runs as the same role
+  statement {
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["codebuild.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceArn"
+      values   = ["arn:aws:codebuild:ap-southeast-1:701254204984:project/minibank-dev-auto-down"]
+    }
+  }
 }
 
 resource "aws_iam_role" "lifecycle" {
