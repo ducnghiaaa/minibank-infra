@@ -5,6 +5,9 @@ env:
   variables:
     TF_VERSION: "1.11.4"
     TF_SHA256: "1ce994251c00281d6845f0f268637ba50c0005657eb3cf096b92f753b42ef4dc"
+    # `down` deletes the Ingress before the cluster, so it needs kubectl
+    KUBECTL_VERSION: "v1.37.4"
+    KUBECTL_SHA256: "dbb78632a3ce9f64c5dbe98bf4200d3063ef67f806745cdf95caf0e1497f4ca8"
 
 phases:
   install:
@@ -12,6 +15,9 @@ phases:
       - curl -sSfLo /tmp/tf.zip "https://releases.hashicorp.com/terraform/${TF_VERSION}/terraform_${TF_VERSION}_linux_amd64.zip"
       - echo "${TF_SHA256}  /tmp/tf.zip" | sha256sum -c -
       - unzip -oq /tmp/tf.zip terraform -d /usr/local/bin
+      - curl -sSfLo /tmp/kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+      - echo "${KUBECTL_SHA256}  /tmp/kubectl" | sha256sum -c -
+      - install -m 0755 /tmp/kubectl /usr/local/bin/kubectl
   build:
     commands:
       - scripts/auto-down.sh
