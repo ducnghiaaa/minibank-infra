@@ -28,6 +28,7 @@ jobs:
           - workload/dev/persistent/data
           - workload/dev/persistent/iam
           - workload/dev/persistent/auto-down
+          - workload/dev/persistent/edge
           - workload/dev/ephemeral/nat
           - workload/dev/ephemeral/eks
     defaults:

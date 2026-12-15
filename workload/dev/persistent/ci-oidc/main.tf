@@ -129,6 +129,27 @@ resource "aws_iam_role_policy" "app_ci_ecr" {
   policy = data.aws_iam_policy_document.app_ci_ecr.json
 }
 
+# app-ci also publishes the web app: files into the web bucket. index.html is sent with
+# no-cache, so no CloudFront invalidation is needed. The bucket is made by the `edge` stack;
+# it is named here so the order of applies does not matter.
+data "aws_iam_policy_document" "app_ci_web" {
+  statement {
+    actions   = ["s3:ListBucket"]
+    resources = ["arn:aws:s3:::minibank-dev-web-701254204984"]
+  }
+
+  statement {
+    actions   = ["s3:PutObject", "s3:DeleteObject"]
+    resources = ["arn:aws:s3:::minibank-dev-web-701254204984/*"]
+  }
+}
+
+resource "aws_iam_role_policy" "app_ci_web" {
+  name   = "web-publish"
+  role   = aws_iam_role.app_ci.name
+  policy = data.aws_iam_policy_document.app_ci_web.json
+}
+
 # lifecycle: `up` / `down` build and delete the ephemeral stacks, from main only, no approval
 data "aws_iam_policy_document" "lifecycle_trust" {
   statement {
