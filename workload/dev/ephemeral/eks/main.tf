@@ -133,3 +133,40 @@ resource "aws_eks_pod_identity_association" "account" {
   service_account = "account"
   role_arn        = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${local.name}-account"
 }
+
+# Roles for the two add-ons that make the front door. The roles live in the persistent `iam` stack.
+resource "aws_eks_pod_identity_association" "lb_controller" {
+  cluster_name    = module.eks.cluster_name
+  namespace       = "kube-system"
+  service_account = "aws-load-balancer-controller"
+  role_arn        = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${local.name}-lb-controller"
+}
+
+resource "aws_eks_pod_identity_association" "external_dns" {
+  cluster_name    = module.eks.cluster_name
+  namespace       = "kube-system"
+  service_account = "external-dns"
+  role_arn        = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${local.name}-external-dns"
+}
+
+# The ALB sends traffic straight to pod IPs (target type ip). Let its security group reach the
+# account (8080) and signer (9000) pods on the node.
+data "terraform_remote_state" "edge" {
+  backend = "s3"
+  config = {
+    bucket = "minibank-tfstate-701254204984"
+    key    = "workload/dev/persistent/edge/terraform.tfstate"
+    region = "ap-southeast-1"
+  }
+}
+
+resource "aws_vpc_security_group_ingress_rule" "alb_to_pods" {
+  for_each = toset(["8080", "9000"])
+
+  security_group_id            = module.eks.node_security_group_id
+  referenced_security_group_id = data.terraform_remote_state.edge.outputs.alb_security_group_id
+  description                  = "ALB to pods, port ${each.key}"
+  ip_protocol                  = "tcp"
+  from_port                    = tonumber(each.key)
+  to_port                      = tonumber(each.key)
+}
