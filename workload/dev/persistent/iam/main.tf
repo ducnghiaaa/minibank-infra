@@ -51,6 +51,34 @@ resource "aws_iam_role_policy" "account_db" {
   policy = data.aws_iam_policy_document.account_db.json
 }
 
+# security service: its own DB user, the pepper key (GenerateMac) and the signing key (Sign and
+# GetPublicKey for the JWKS). No key admin rights: new keys come from Terraform (app spec §6.4).
+resource "aws_iam_role" "security" {
+  name               = "${local.name}-security"
+  assume_role_policy = data.aws_iam_policy_document.pod_identity_trust.json
+}
+
+data "aws_iam_policy_document" "security" {
+  statement {
+    actions   = ["rds-db:connect"]
+    resources = ["arn:aws:rds-db:ap-southeast-1:${data.aws_caller_identity.current.account_id}:dbuser:${data.terraform_remote_state.data.outputs.cluster_resource_id}/security"]
+  }
+  statement {
+    actions   = ["kms:GenerateMac"]
+    resources = [data.terraform_remote_state.data.outputs.pin_pepper_key_arn]
+  }
+  statement {
+    actions   = ["kms:Sign", "kms:GetPublicKey"]
+    resources = [data.terraform_remote_state.data.outputs.txn_signing_key_arn]
+  }
+}
+
+resource "aws_iam_role_policy" "security" {
+  name   = "db-and-kms"
+  role   = aws_iam_role.security.id
+  policy = data.aws_iam_policy_document.security.json
+}
+
 # AWS Load Balancer Controller: makes the ALB from an Ingress. The policy is AWS's own, v3.7.1
 # (docs/install/iam_policy.json), unedited. Keep it in step with the chart version in minibank-gitops.
 resource "aws_iam_role" "lb_controller" {

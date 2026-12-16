@@ -134,6 +134,14 @@ resource "aws_eks_pod_identity_association" "account" {
   role_arn        = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${local.name}-account"
 }
 
+# ServiceAccount minibank/security gets the persistent `security` role (DB user, KMS keys)
+resource "aws_eks_pod_identity_association" "security" {
+  cluster_name    = module.eks.cluster_name
+  namespace       = "minibank"
+  service_account = "security"
+  role_arn        = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${local.name}-security"
+}
+
 # Roles for the two add-ons that make the front door. The roles live in the persistent `iam` stack.
 resource "aws_eks_pod_identity_association" "lb_controller" {
   cluster_name    = module.eks.cluster_name
