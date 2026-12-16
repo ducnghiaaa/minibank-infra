@@ -22,3 +22,11 @@ output "db_clients_security_group_id" {
 output "aurora_security_group_id" {
   value = aws_security_group.aurora.id
 }
+
+output "pin_pepper_key_arn" {
+  value = aws_kms_key.pin_pepper.arn
+}
+
+output "txn_signing_key_arn" {
+  value = aws_kms_key.txn_signing.arn
+}

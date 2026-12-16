@@ -1,4 +1,4 @@
-# Aurora PostgreSQL Serverless v2 for the services (infra spec §8). KMS keys for `security` come later.
+# Aurora PostgreSQL Serverless v2 for the services (infra spec §8), and the two KMS keys of `security`.
 
 locals {
   name = "minibank-dev"
@@ -100,4 +100,40 @@ resource "aws_rds_cluster_instance" "writer" {
   lifecycle {
     ignore_changes = [engine_version]
   }
+}
+
+# PIN pepper (app spec §6.2): argon2id(HMAC_KMS(pepper, pin), salt). The key never leaves KMS, so a
+# copy of the database alone cannot be brute-forced. KMS does not rotate HMAC keys; the pepper
+# rotation is done by the service with a new key (rehash on next correct PIN).
+resource "aws_kms_key" "pin_pepper" {
+  description              = "minibank PIN pepper (HMAC)"
+  key_usage                = "GENERATE_VERIFY_MAC"
+  customer_master_key_spec = "HMAC_256"
+  deletion_window_in_days  = 30
+
+  lifecycle {
+    prevent_destroy = true # deleting it makes every stored PIN hash unverifiable
+  }
+}
+
+resource "aws_kms_alias" "pin_pepper" {
+  name          = "alias/${local.name}-pin-pepper"
+  target_key_id = aws_kms_key.pin_pepper.key_id
+}
+
+# Transaction token signing (app spec §6.3): ES256 JWT, private key stays in KMS.
+resource "aws_kms_key" "txn_signing" {
+  description              = "minibank transaction token signing (ES256)"
+  key_usage                = "SIGN_VERIFY"
+  customer_master_key_spec = "ECC_NIST_P256"
+  deletion_window_in_days  = 30
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "aws_kms_alias" "txn_signing" {
+  name          = "alias/${local.name}-txn-signing"
+  target_key_id = aws_kms_key.txn_signing.key_id
 }
